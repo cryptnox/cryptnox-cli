@@ -30,3 +30,6 @@ updates:
       # eth-keyfile requires pycryptodome<4
       - dependency-name: "pycryptodome"
         versions: [">=4"]
+      # Sphinx 9 requires Python 3.12; the development requirements support 3.11
+      - dependency-name: "sphinx"
+        versions: [">=9"]
