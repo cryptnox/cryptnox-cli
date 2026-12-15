@@ -17,5 +17,3 @@ jobs:
   semgrep:
     if: github.event_name != 'schedule' || github.repository_owner == 'cryptnox'
     uses: cryptnox/.github/.github/workflows/semgrep.yml@13f0350e4bb7cfda46bd89898c56797217685950  # ci/reusable-workflows
-    with:
-      rules-file: .semgrep.yml
