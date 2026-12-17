@@ -10,6 +10,7 @@ from typing import (
 )
 
 import cryptnox_sdk_py
+from cryptnox_sdk_py.card.base import user_key_general_preimage, user_key_sign_preimage
 
 from . import user_key_base
 
@@ -72,7 +73,7 @@ def add(name: str, card: cryptnox_sdk_py.Card, description: str, puk: str) -> bo
     print('Checking newly added key')
     nonce = card.user_key_challenge_response_nonce()
     try:
-        signature = user_key.sign(nonce)
+        signature = user_key.sign(user_key_general_preimage(nonce))
     except user_key_base.UserKeyException:
         card.user_key_delete(user_key.slot_index, puk)
         print('User canceled add key')
@@ -85,13 +86,18 @@ def add(name: str, card: cryptnox_sdk_py.Card, description: str, puk: str) -> bo
     return True
 
 
-def authenticate(card: cryptnox_sdk_py.Card, message: bytes = b"") -> bool:
+def authenticate(card: cryptnox_sdk_py.Card, message: bytes = b"", musig2: bool = False) -> bool:
     """
     Authenticate the card by using a signature from third party
+
+    Every attempt fetches a fresh single-use card nonce and signs it with the
+    domain of the operation (rc.11): general-auth without a message, sign-auth
+    (or MuSig2 sign-auth) bound to the message otherwise.
 
     :param cryptnox_sdk_py.Card card: Card to use to authenticate
     :param bytes message: Message to sign to open the card, if left empty, challenge-response
                           authentication will be used
+    :param bool musig2: authorize one MuSig2 partial sign of ``message``
 
     :return: Authorization was successful
     :rtype: bool
@@ -100,8 +106,6 @@ def authenticate(card: cryptnox_sdk_py.Card, message: bytes = b"") -> bool:
 
     user_key_classes = user_key_base.UserKey.__subclasses__()
     user_key_classes.sort(key=lambda x: x.priority, reverse=True)
-
-    digest = message if message else card.user_key_challenge_response_nonce()
 
     for user_key_cls in user_key_classes:
         try:
@@ -112,15 +116,19 @@ def authenticate(card: cryptnox_sdk_py.Card, message: bytes = b"") -> bool:
         if not user_key_cls.enabled(card):
             continue
 
+        nonce = card.user_key_challenge_response_nonce()  # single-use: one per attempt
+        preimage = (user_key_sign_preimage(nonce, message, musig2) if message
+                    else user_key_general_preimage(nonce))
         try:
-            signature = user_key.sign(digest)
+            signature = user_key.sign(preimage)
         except user_key_base.NotFoundException:
             continue
         except user_key_base.UserKeyException as error:
             print(f"{user_key.name}: {error}")
         else:
             if message:
-                result = card.user_key_signature_open(user_key.slot_index, message, signature)
+                result = card.user_key_signature_open(user_key.slot_index, message, signature,
+                                                      musig2=musig2)
             else:
                 result = card.user_key_challenge_response_open(user_key.slot_index, signature)
 

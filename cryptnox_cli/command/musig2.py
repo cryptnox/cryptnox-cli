@@ -25,10 +25,12 @@ import hashlib
 
 import cryptnox_sdk_py
 import requests
+from cryptnox_sdk_py.secure_pin import send_with_pin
 
 from .command import Command
 from .helper.cards import ExitException
-from .helper.security import check
+from .helper.security import Unauthorized, check_pin_code
+from .user_keys import authenticate as user_key_authenticate
 from . import musig2_crypto as mc
 
 try:
@@ -46,6 +48,7 @@ _P1_PARTIAL_SIGN = 0x02
 
 # Length of the partial-signature input: aggR1(65) + aggR2(65) + aggPk(33) + msg(32)
 _SIGN_DATA_LENGTH = 195
+_MSG_OFFSET = 163
 
 _NETWORKS = {
     "testnet": {"hrp": "tb", "api": "https://mempool.space/testnet/api"},
@@ -61,6 +64,8 @@ class Musig2(Command):
     Command for MuSig2 (BIP-327) multi-signature operations on Basic G2 cards.
     """
     _name = enums.Command.MUSIG2.value
+    _pin = ""      # PIN of the connected card, consumed by its partial sign
+    _card = None   # card object of the current connection
 
     # ------------------------------------------------------------------
     # Entry point -- overrides Command.execute() because this command drives
@@ -118,8 +123,22 @@ class Musig2(Command):
             raise cryptnox_sdk_py.exceptions.CryptnoxException(
                 "MuSig2 is only supported on Cryptnox Basic G2 cards.")
 
-        # Ensure the card is initialised, has a seed and is authenticated (PIN).
-        check(card)
+        # Ensure the card is initialised, has a seed and is authenticated.
+        card.check_init()
+        if not card.valid_key:
+            connection.disconnect()
+            raise cryptnox_sdk_py.exceptions.SeedException("The key is not generated")
+        try:
+            opened = user_key_authenticate(card)
+        except NotImplementedError:
+            opened = False
+        if not opened and not card.pin_authentication:
+            connection.disconnect()
+            raise Unauthorized("PIN authentication is not allowed.")
+        # rc.11: partial sign rejects the session PIN, so it is resent inline. Kept
+        # only for the card currently connected (each _connect replaces it).
+        self._pin = "" if opened else check_pin_code(card)
+        self._card = card
 
         print(f"  [{label}] connected, serial: {card.serial_number}")
         return connection, card
@@ -154,6 +173,15 @@ class Musig2(Command):
     def _sign_with_card(self, connection, sorted_pks, sign_data: bytes) -> bytes:
         for pk in sorted_pks:
             self._load_cosigner(connection, pk)
+
+        # rc.11 (A3-AUTH-2): partial sign needs authorization bound to this message:
+        # an inline PIN, or a one-shot MuSig2-domain user-key grant.
+        pin, self._pin = self._pin, ""
+        apdu = [0x00, _INS_SIGN, _P1_PARTIAL_SIGN, 0x00]
+        if pin:
+            return send_with_pin(connection, apdu, sign_data, pin)
+        if not user_key_authenticate(self._card, sign_data[_MSG_OFFSET:], musig2=True):
+            raise Unauthorized("User key did not authorize the MuSig2 partial signature.")
         return self._partial_sign(connection, sign_data)
 
     # ------------------------------------------------------------------
