@@ -55,11 +55,13 @@ jobs:
             echo "No change to the PDF inputs in this pull request, PDF build skipped."
           fi
 
+      # A stalled mirror fails this step, not the whole job timeout.
       - name: Install LaTeX for PDF
         if: steps.pdf.outputs.build == 'true'
+        timeout-minutes: 10
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 \
             latexmk texlive-latex-recommended texlive-latex-extra \
             texlive-fonts-recommended texlive-fonts-extra tex-gyre
 
