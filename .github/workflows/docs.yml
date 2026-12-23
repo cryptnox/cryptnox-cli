@@ -30,10 +30,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: "3.13"  # on 3.12, Sphinx caps docutils below the patched 0.23.1
 
       - name: Install Sphinx and dependencies
-        run: pip install sphinx sphinx-rtd-theme sphinx-sitemap cairosvg pillow
+        run: pip install sphinx sphinx-rtd-theme sphinx-sitemap cairosvg pillow "docutils>=0.23.1"
 
       - name: Generate Sphinx docs
         run: sphinx-build -b html docs docs/_build/html
