@@ -12,4 +12,6 @@ permissions: {}
 
 jobs:
   terms:
-    uses: cryptnox/.github/.github/workflows/contribution-terms.yml@main
+    # The pull request template follows cryptnox/.github main. Bump this tag as
+    # soon as the agreement version changes there.
+    uses: cryptnox/.github/.github/workflows/contribution-terms.yml@contributor-agreement-v1.1
